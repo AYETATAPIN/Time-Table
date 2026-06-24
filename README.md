@@ -1,4 +1,6 @@
 # ACDC Diagram Editor
+<img width="1280" height="666" alt="image" src="https://github.com/user-attachments/assets/4f029375-975b-4d10-926e-f7d44b6bf78f" />
+
 
 ### Backend
 - **Node.js 20, TypeScript, Express**
