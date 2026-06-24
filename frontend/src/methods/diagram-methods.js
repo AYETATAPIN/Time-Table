@@ -248,6 +248,16 @@ newDiagram() {
         this.showError('Новая диаграмма недоступна по ссылке доступа');
         return;
       }
+      this.accessPolicy = {
+        mode: 'owner',
+        permission: 'owner',
+        canRead: true,
+        canWrite: true,
+        canShare: true,
+        canDelete: true,
+        canReplaceImport: true,
+        requiresLogin: false,
+      };
       this.setElements([]);
       this.setConnections([]);
       this.diagramName = '';
@@ -354,6 +364,17 @@ async loadDiagram(diagramId) {
         this.currentDiagramId = diagramId;
         this.selectedDiagramId = diagramId;
         this.applySnapshot(data.state);
+        const isOwner = !data.state.diagram.owner_user_id || data.state.diagram.owner_user_id === this.authUser?.id;
+        this.accessPolicy = {
+          mode: 'owner',
+          permission: isOwner ? 'owner' : 'edit',
+          canRead: true,
+          canWrite: true,
+          canShare: isOwner,
+          canDelete: isOwner,
+          canReplaceImport: isOwner,
+          requiresLogin: false,
+        };
         this.currentVersion = data.version || 0;
         this.lastSavedState = {
           elements: [...this.elements],

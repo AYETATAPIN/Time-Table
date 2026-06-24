@@ -1,4 +1,4 @@
-﻿import { Pool } from 'pg';
+import { Pool } from 'pg';
 import { v4 as uuidv4 } from 'uuid';
 import { config } from './config.js';
 import {
@@ -321,6 +321,18 @@ const runSchemaMigrations = async (p: Pool): Promise<void> => {
       UNIQUE(diagram_type_id, user_id)
     )`,
 
+    `CREATE TABLE IF NOT EXISTS diagram_share_grants (
+      id UUID PRIMARY KEY,
+      diagram_id UUID NOT NULL REFERENCES diagrams(id) ON DELETE CASCADE,
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_from_token_id UUID REFERENCES share_tokens(id) ON DELETE SET NULL,
+      is_banned BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(diagram_id, user_id)
+    )`,
+
+    `ALTER TABLE diagram_share_grants ADD COLUMN IF NOT EXISTS is_banned BOOLEAN NOT NULL DEFAULT FALSE`,
+
     `ALTER TABLE share_tokens ADD COLUMN IF NOT EXISTS permission TEXT`,
     `UPDATE share_tokens SET permission = 'read' WHERE permission IS NULL`,
     `ALTER TABLE share_tokens ALTER COLUMN permission SET DEFAULT 'read'`,
@@ -359,6 +371,8 @@ const runSchemaMigrations = async (p: Pool): Promise<void> => {
     `CREATE INDEX IF NOT EXISTS idx_diagram_type_share_tokens_type_permission ON diagram_type_share_tokens(diagram_type_id, permission)`,
     `CREATE INDEX IF NOT EXISTS idx_diagram_type_share_grants_user ON diagram_type_share_grants(user_id)`,
     `CREATE INDEX IF NOT EXISTS idx_diagram_type_share_grants_type ON diagram_type_share_grants(diagram_type_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_diagram_share_grants_user ON diagram_share_grants(user_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_diagram_share_grants_diagram ON diagram_share_grants(diagram_id)`,
     `CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id)`,
     `CREATE INDEX IF NOT EXISTS idx_user_sessions_expires ON user_sessions(expires_at)`,
   ];

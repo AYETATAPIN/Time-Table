@@ -48,6 +48,7 @@ type ShareAccess = {
   diagram: Diagram;
   ownerUserId: string;
   access: AccessPolicy;
+  tokenId: string;
 };
 
 export class ShareTokenService {
@@ -190,11 +191,21 @@ export class ShareTokenService {
       });
     }
 
+    if (resolved.token.permission === 'edit' && authenticatedUserId) {
+      if (resolved.diagram.owner_user_id !== authenticatedUserId) {
+        const grant = await this.shareTokens.findGrant(resolved.diagram.id, authenticatedUserId);
+        if (grant && grant.is_banned) {
+          throw new HttpError(403, 'Вы заблокированы владельцем этой диаграммы');
+        }
+      }
+    }
+
     return {
       tokenPermission: resolved.token.permission,
       diagram: resolved.diagram,
       ownerUserId,
       access: this.accessFor(resolved.token.permission, isAuthenticated),
+      tokenId: resolved.token.id,
     };
   }
 
@@ -214,6 +225,20 @@ export class ShareTokenService {
 
   async getState(rawToken: string, authenticatedUserId: string | null): Promise<ShareState> {
     const access = await this.resolveReadAccess(rawToken, authenticatedUserId);
+
+    if (access.tokenPermission === 'edit' && authenticatedUserId) {
+      if (access.diagram.owner_user_id !== authenticatedUserId) {
+        const grant = await this.shareTokens.findGrant(access.diagram.id, authenticatedUserId);
+        if (grant && grant.is_banned) {
+          throw new HttpError(403, 'Вы заблокированы владельцем этой диаграммы');
+        }
+        await this.shareTokens.grantAccess({
+          diagramId: access.diagram.id,
+          userId: authenticatedUserId,
+          tokenId: access.tokenId,
+        });
+      }
+    }
 
     const current = await this.history.getCurrentState(access.ownerUserId, access.diagram.id);
     if (current.status === 'not_found') {
@@ -261,5 +286,23 @@ export class ShareTokenService {
       connection_types: connectionTypes,
       rules_matrix: rulesMatrix,
     };
+  }
+
+  async listGrantsForOwner(ownerUserId: string, diagramId: string): Promise<{ items: any[] }> {
+    await this.ensureOwnerAccess(ownerUserId, diagramId);
+    const items = await this.shareTokens.listGrantsForDiagram(diagramId);
+    return { items };
+  }
+
+  async banGrantForOwner(ownerUserId: string, diagramId: string, userIdToBan: string): Promise<{ success: boolean }> {
+    await this.ensureOwnerAccess(ownerUserId, diagramId);
+    const ok = await this.shareTokens.banGrant(diagramId, userIdToBan);
+    return { success: ok };
+  }
+
+  async unbanGrantForOwner(ownerUserId: string, diagramId: string, userIdToUnban: string): Promise<{ success: boolean }> {
+    await this.ensureOwnerAccess(ownerUserId, diagramId);
+    const ok = await this.shareTokens.unbanGrant(diagramId, userIdToUnban);
+    return { success: ok };
   }
 }

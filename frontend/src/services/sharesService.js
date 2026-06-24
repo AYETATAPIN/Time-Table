@@ -182,6 +182,14 @@ export const sharesService = {
     });
     return result;
   },
+
+  listGrants: async (diagramId) => apiRequest(`/diagrams/${encodeURIComponent(diagramId)}/grants`),
+
+  revokeGrant: async (diagramId, userId) =>
+    apiRequest(`/diagrams/${encodeURIComponent(diagramId)}/grants/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
+
+  unbanGrant: async (diagramId, userId) =>
+    apiRequest(`/diagrams/${encodeURIComponent(diagramId)}/grants/${encodeURIComponent(userId)}/unban`, { method: 'POST' }),
 };
 
 export const ruleSharesService = {

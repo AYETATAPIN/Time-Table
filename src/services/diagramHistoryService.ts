@@ -1,4 +1,4 @@
-﻿import { Pool, PoolClient } from 'pg';
+import { Pool, PoolClient } from 'pg';
 import { v4 as uuidv4 } from 'uuid';
 import { Diagram, DiagramBlock, DiagramConnection, Point } from '../types.js';
 import type { DiagramHistoryEntry, DiagramSnapshot } from '../types.js';
@@ -170,7 +170,10 @@ export class DiagramHistoryService {
     const client = await this.pool.connect();
     try {
       const diagRes = await client.query<{ current_version: number }>(
-        'SELECT current_version FROM diagrams WHERE id = $1 AND owner_user_id = $2',
+        `SELECT d.current_version FROM diagrams d
+         LEFT JOIN diagram_share_grants g ON g.diagram_id = d.id AND g.user_id = $2
+         WHERE d.id = $1 AND (d.owner_user_id = $2 OR g.user_id IS NOT NULL)
+         LIMIT 1`,
         [diagramId, ownerUserId],
       );
       if (diagRes.rows.length === 0) return { status: 'not_found' };
@@ -259,20 +262,21 @@ export class DiagramHistoryService {
     ownerUserId?: string,
     forUpdate = false,
   ): Promise<DiagramRow | null> {
-    const conditions = ['id = $1'];
+    const conditions = ['d.id = $1'];
     const values: Array<string> = [diagramId];
 
+    let query = `SELECT d.id, d.name, d.type, d.diagram_type_id, d.diagram_type_version_id, d.owner_user_id, d.svg_data, d.created_at, d.updated_at, d.current_version
+                 FROM diagrams d`;
+
     if (ownerUserId) {
-      conditions.push(`owner_user_id = $${values.length + 1}`);
+      query += ` LEFT JOIN diagram_share_grants g ON g.diagram_id = d.id AND g.user_id = $2`;
+      conditions.push(`(d.owner_user_id = $2 OR g.user_id IS NOT NULL)`);
       values.push(ownerUserId);
     }
 
-    const res = await client.query<DiagramRow>(
-      `SELECT id, name, type, diagram_type_id, diagram_type_version_id, owner_user_id, svg_data, created_at, updated_at, current_version
-       FROM diagrams
-       WHERE ${conditions.join(' AND ')} ${forUpdate ? 'FOR UPDATE' : ''}`,
-      values,
-    );
+    query += ` WHERE ${conditions.join(' AND ')} ${forUpdate ? 'FOR UPDATE OF d' : ''}`;
+
+    const res = await client.query<DiagramRow>(query, values);
     return res.rows[0] ?? null;
   }
 

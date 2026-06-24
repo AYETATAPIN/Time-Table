@@ -1,6 +1,6 @@
 import { Pool } from 'pg';
 import { v4 as uuidv4 } from 'uuid';
-import type { Diagram, SharePermission, ShareToken } from '../types.js';
+import type { Diagram, SharePermission, ShareToken, DiagramShareGrant } from '../types.js';
 
 type ShareTokenRow = ShareToken & {
   diagram_name?: string;
@@ -155,5 +155,65 @@ export class ShareTokenRepository {
          AND revoked_at IS NULL`,
       [diagramId, permission],
     );
+  }
+
+  async grantAccess(input: { diagramId: string; userId: string; tokenId: string }): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO diagram_share_grants (id, diagram_id, user_id, created_from_token_id, is_banned)
+       VALUES ($1, $2, $3, $4, FALSE)
+       ON CONFLICT (diagram_id, user_id)
+       DO UPDATE SET created_from_token_id = COALESCE(diagram_share_grants.created_from_token_id, EXCLUDED.created_from_token_id)`,
+      [uuidv4(), input.diagramId, input.userId, input.tokenId],
+    );
+  }
+
+  async findGrant(diagramId: string, userId: string): Promise<DiagramShareGrant | null> {
+    const res = await this.pool.query<DiagramShareGrant>(
+      `SELECT * FROM diagram_share_grants WHERE diagram_id = $1 AND user_id = $2`,
+      [diagramId, userId]
+    );
+    return res.rows[0] || null;
+  }
+
+  async listGrantsForDiagram(diagramId: string): Promise<any[]> {
+    const res = await this.pool.query(
+      `SELECT g.id, g.diagram_id, g.user_id, g.created_at, g.is_banned, u.email, u.display_name
+       FROM diagram_share_grants g
+       JOIN users u ON u.id = g.user_id
+       WHERE g.diagram_id = $1
+       ORDER BY g.is_banned ASC, g.created_at ASC`,
+      [diagramId]
+    );
+    return res.rows.map(row => ({
+      id: row.id,
+      diagram_id: row.diagram_id,
+      user_id: row.user_id,
+      is_banned: Boolean(row.is_banned),
+      email: row.email,
+      display_name: row.display_name,
+      created_at: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
+    }));
+  }
+
+  async banGrant(diagramId: string, userId: string): Promise<boolean> {
+    const res = await this.pool.query(
+      `UPDATE diagram_share_grants
+       SET is_banned = TRUE
+       WHERE diagram_id = $1 AND user_id = $2
+       RETURNING id`,
+      [diagramId, userId]
+    );
+    return res.rows.length > 0;
+  }
+
+  async unbanGrant(diagramId: string, userId: string): Promise<boolean> {
+    const res = await this.pool.query(
+      `UPDATE diagram_share_grants
+       SET is_banned = FALSE
+       WHERE diagram_id = $1 AND user_id = $2
+       RETURNING id`,
+      [diagramId, userId]
+    );
+    return res.rows.length > 0;
   }
 }

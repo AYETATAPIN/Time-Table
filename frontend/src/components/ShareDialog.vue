@@ -57,6 +57,66 @@
             @click="rotateShare(item.permission)"
           />
         </div>
+
+        <div v-if="shareFor(item.permission).active && item.permission === 'edit'" class="share-grants-list">
+          <div v-if="loadingGrants" class="grants-loading">
+            <i class="pi pi-spin pi-spinner"></i> Загрузка списка пользователей...
+          </div>
+          <div v-else>
+            <!-- Активные соавторы -->
+            <div class="grants-sub-section">
+              <h4 class="grants-list-title">Соавторы холста ({{ activeGrants.length }})</h4>
+              <div v-if="activeGrants.length === 0" class="grants-empty">
+                Никто еще не присоединился по ссылке.
+              </div>
+              <ul v-else class="grants-items">
+                <li v-for="grant in activeGrants" :key="grant.id" class="grant-item">
+                  <div class="grant-user-info">
+                    <i class="pi pi-user grant-avatar"></i>
+                    <div class="grant-details">
+                      <span class="grant-name">{{ grant.display_name || grant.email }}</span>
+                      <span class="grant-email" v-if="grant.display_name">{{ grant.email }}</span>
+                    </div>
+                  </div>
+                  <Button
+                    icon="pi pi-user-minus"
+                    severity="danger"
+                    text
+                    rounded
+                    title="Заблокировать доступ"
+                    @click="kickUser(grant.user_id)"
+                    :loading="kickingUserId === grant.user_id"
+                  />
+                </li>
+              </ul>
+            </div>
+
+            <!-- Заблокированные соавторы -->
+            <div class="grants-sub-section blacklist-section" v-if="bannedGrants.length > 0">
+              <h4 class="grants-list-title blacklist-title">Черный список ({{ bannedGrants.length }})</h4>
+              <ul class="grants-items">
+                <li v-for="grant in bannedGrants" :key="grant.id" class="grant-item banned-item">
+                  <div class="grant-user-info">
+                    <i class="pi pi-user-ban grant-avatar banned-avatar"></i>
+                    <div class="grant-details">
+                      <span class="grant-name banned-name">{{ grant.display_name || grant.email }}</span>
+                      <span class="grant-email" v-if="grant.display_name">{{ grant.email }}</span>
+                    </div>
+                  </div>
+                  <Button
+                    icon="pi pi-refresh"
+                    severity="success"
+                    text
+                    rounded
+                    title="Разблокировать доступ"
+                    @click="unbanUser(grant.user_id)"
+                    :loading="unbanningUserId === grant.user_id"
+                  />
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
       </section>
     </div>
   </Dialog>
@@ -92,6 +152,10 @@ export default {
         read: emptyShare('read'),
         edit: emptyShare('edit'),
       },
+      grants: [],
+      loadingGrants: false,
+      kickingUserId: null,
+      unbanningUserId: null,
       busyPermission: null,
       error: null,
       notice: null,
@@ -117,6 +181,12 @@ export default {
       set(value) {
         this.$emit('update:modelValue', value);
       },
+    },
+    activeGrants() {
+      return this.grants.filter(item => !item.is_banned);
+    },
+    bannedGrants() {
+      return this.grants.filter(item => item.is_banned);
     },
   },
   methods: {
@@ -145,8 +215,59 @@ export default {
       try {
         const response = await sharesService.listOwnerShares(this.diagramId);
         this.mergeItems(response.items || []);
+        if (this.shares.edit.active) {
+          await this.loadGrants();
+        } else {
+          this.grants = [];
+        }
       } catch (error) {
         this.error = error.message || 'Не удалось загрузить ссылки доступа';
+      }
+    },
+    async loadGrants() {
+      if (!this.diagramId) return;
+      this.loadingGrants = true;
+      try {
+        const response = await sharesService.listGrants(this.diagramId);
+        this.grants = response.items || [];
+      } catch (error) {
+        console.error('Failed to load grants:', error);
+      } finally {
+        this.loadingGrants = false;
+      }
+    },
+    async kickUser(userId) {
+      if (!this.diagramId) return;
+      this.kickingUserId = userId;
+      this.error = null;
+      this.notice = null;
+      try {
+        await sharesService.revokeGrant(this.diagramId, userId);
+        this.grants = this.grants.map(item =>
+          item.user_id === userId ? { ...item, is_banned: true } : item
+        );
+        this.notice = 'Доступ соавтора успешно заблокирован.';
+      } catch (error) {
+        this.error = error.message || 'Не удалось заблокировать доступ';
+      } finally {
+        this.kickingUserId = null;
+      }
+    },
+    async unbanUser(userId) {
+      if (!this.diagramId) return;
+      this.unbanningUserId = userId;
+      this.error = null;
+      this.notice = null;
+      try {
+        await sharesService.unbanGrant(this.diagramId, userId);
+        this.grants = this.grants.map(item =>
+          item.user_id === userId ? { ...item, is_banned: false } : item
+        );
+        this.notice = 'Доступ соавтора успешно восстановлен.';
+      } catch (error) {
+        this.error = error.message || 'Не удалось восстановить доступ';
+      } finally {
+        this.unbanningUserId = null;
       }
     },
     async createShare(permission) {
@@ -161,6 +282,9 @@ export default {
           [permission]: { ...emptyShare(permission), ...response, active: true },
         };
         this.notice = response.url ? 'Ссылка создана. Ее можно скопировать.' : 'Ссылка уже активна. Создайте новую, чтобы получить свежий URL.';
+        if (permission === 'edit') {
+          await this.loadGrants();
+        }
       } catch (error) {
         this.error = error.message || 'Не удалось создать ссылку';
       } finally {
@@ -179,6 +303,9 @@ export default {
           [permission]: { ...emptyShare(permission), ...response, active: true },
         };
         this.notice = 'Старая ссылка отозвана, новая ссылка создана.';
+        if (permission === 'edit') {
+          await this.loadGrants();
+        }
       } catch (error) {
         this.error = error.message || 'Не удалось создать новую ссылку';
       } finally {
@@ -257,5 +384,100 @@ export default {
   display: flex;
   justify-content: flex-end;
   gap: 0.5rem;
+}
+
+.share-grants-list {
+  margin-top: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--app-border, #dbe7ef);
+}
+
+.grants-list-title {
+  margin: 0 0 0.5rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--app-text, #0f172a);
+}
+
+.grants-loading, .grants-empty {
+  font-size: 0.85rem;
+  color: var(--app-muted, #475569);
+  padding: 0.5rem 0;
+  text-align: center;
+}
+
+.grants-items {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.grant-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.4rem 0.6rem;
+  background: var(--app-bg-0, #f8fafc);
+  border: 1px solid var(--app-border, #dbe7ef);
+  border-radius: 6px;
+  transition: all 0.2s ease;
+}
+
+.grant-item:hover {
+  background: var(--app-bg-1, #f1f5f9);
+  border-color: var(--app-border-hover, #cbd5e1);
+}
+
+.grant-user-info {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.grant-avatar {
+  color: var(--app-primary, #6366f1);
+  font-size: 1.1rem;
+}
+
+.grant-details {
+  display: flex;
+  flex-direction: column;
+}
+
+.grant-name {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--app-text, #0f172a);
+}
+
+.grant-email {
+  font-size: 0.75rem;
+  color: var(--app-muted, #475569);
+}
+
+.grants-sub-section {
+  margin-bottom: 0.75rem;
+}
+
+.blacklist-section {
+  margin-top: 1rem;
+  border-top: 1px dashed var(--app-border, #cbd5e1);
+  padding-top: 0.75rem;
+}
+
+.blacklist-title {
+  color: #ef4444 !important;
+}
+
+.banned-avatar {
+  color: #ef4444 !important;
+}
+
+.banned-name {
+  text-decoration: line-through;
+  color: #64748b !important;
 }
 </style>

@@ -1,4 +1,4 @@
-﻿export type DiagramKind = 'class' | 'use_case' | 'free_mode' | 'activity_diagram';
+export type DiagramKind = 'class' | 'use_case' | 'free_mode' | 'activity_diagram';
 export type DiagramType = DiagramKind;
 
 export type ActivityNodeType =
@@ -225,6 +225,15 @@ export interface DiagramTypeShareGrant {
   diagram_type_id: string;
   user_id: string;
   created_from_token_id?: string | null;
+  created_at: string;
+}
+
+export interface DiagramShareGrant {
+  id: string;
+  diagram_id: string;
+  user_id: string;
+  created_from_token_id?: string | null;
+  is_banned: boolean;
   created_at: string;
 }
 

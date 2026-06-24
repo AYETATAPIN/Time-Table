@@ -1,4 +1,4 @@
-﻿import { Pool } from 'pg';
+import { Pool } from 'pg';
 import { DiagramConnection, DiagramConnectionCreateInput, DiagramConnectionUpdateInput, Point } from '../types.js';
 
 const mapConnectionRow = (row: any): DiagramConnection => {
@@ -56,7 +56,8 @@ export class DiagramConnectionRepository {
       `SELECT c.*
        FROM diagram_connections c
        JOIN diagrams d ON d.id = c.diagram_id
-       WHERE c.id = $1 AND d.owner_user_id = $2`,
+        LEFT JOIN diagram_share_grants g ON g.diagram_id = d.id AND g.user_id = $2
+        WHERE c.id = $1 AND (d.owner_user_id = $2 OR (g.user_id IS NOT NULL AND g.is_banned = FALSE))`,
       [id, ownerUserId],
     );
     if (res.rows.length === 0) return null;
@@ -114,8 +115,9 @@ export class DiagramConnectionRepository {
       `SELECT c.*
        FROM diagram_connections c
        JOIN diagrams d ON d.id = c.diagram_id
-       WHERE c.diagram_id = $1 AND d.owner_user_id = $2
-       ORDER BY c.created_at`,
+        LEFT JOIN diagram_share_grants g ON g.diagram_id = d.id AND g.user_id = $2
+        WHERE c.diagram_id = $1 AND (d.owner_user_id = $2 OR (g.user_id IS NOT NULL AND g.is_banned = FALSE))
+        ORDER BY c.created_at`,
       [diagramId, ownerUserId],
     );
     return res.rows.map(mapConnectionRow);

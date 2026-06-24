@@ -962,6 +962,7 @@ button.has-changes {
     text-align: center;
     padding: 6px;
     border-bottom: 1px solid rgba(0,0,0,0.2);
+    white-space: pre-wrap;
 }
 
 .class-divider {

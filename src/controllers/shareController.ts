@@ -479,4 +479,22 @@ export class ShareController {
 
     return res.json({ success: true });
   };
+
+  listGrants = async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const result = await this.shares.listGrantsForOwner(req.auth.userId!, id);
+    return res.json(result);
+  };
+
+  revokeGrant = async (req: Request, res: Response) => {
+    const { id, userId } = req.params;
+    const result = await this.shares.banGrantForOwner(req.auth.userId!, id, userId);
+    return res.json(result);
+  };
+
+  unbanGrant = async (req: Request, res: Response) => {
+    const { id, userId } = req.params;
+    const result = await this.shares.unbanGrantForOwner(req.auth.userId!, id, userId);
+    return res.json(result);
+  };
 }

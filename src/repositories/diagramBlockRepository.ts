@@ -1,4 +1,4 @@
-﻿import { Pool } from 'pg';
+import { Pool } from 'pg';
 import { DiagramBlock, DiagramBlockCreateInput, DiagramBlockUpdateInput } from '../types.js';
 
 const toNumber = (value: any): number => Number(value ?? 0);
@@ -43,7 +43,8 @@ export class DiagramBlockRepository {
       `SELECT b.*
        FROM diagram_blocks b
        JOIN diagrams d ON d.id = b.diagram_id
-       WHERE b.diagram_id = $1 AND d.owner_user_id = $2
+       LEFT JOIN diagram_share_grants g ON g.diagram_id = d.id AND g.user_id = $2
+       WHERE b.diagram_id = $1 AND (d.owner_user_id = $2 OR (g.user_id IS NOT NULL AND g.is_banned = FALSE))
        ORDER BY b.created_at`,
       [diagramId, ownerUserId],
     );
@@ -61,7 +62,8 @@ export class DiagramBlockRepository {
       `SELECT b.*
        FROM diagram_blocks b
        JOIN diagrams d ON d.id = b.diagram_id
-       WHERE b.id = $1 AND d.owner_user_id = $2`,
+       LEFT JOIN diagram_share_grants g ON g.diagram_id = d.id AND g.user_id = $2
+       WHERE b.id = $1 AND (d.owner_user_id = $2 OR (g.user_id IS NOT NULL AND g.is_banned = FALSE))`,
       [id, ownerUserId],
     );
     if (res.rows.length === 0) return null;

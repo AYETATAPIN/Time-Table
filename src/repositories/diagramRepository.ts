@@ -1,4 +1,4 @@
-﻿import { Pool } from 'pg';
+import { Pool } from 'pg';
 import { Diagram, DiagramCreateInput, DiagramUpdateInput } from '../types.js';
 
 const mapRow = (row: any): Diagram => ({
@@ -22,10 +22,11 @@ export class DiagramRepository {
 
   async listForOwner(ownerUserId: string): Promise<Diagram[]> {
     const res = await this.pool.query(
-      `SELECT id, name, type, diagram_type_id, diagram_type_version_id, owner_user_id, svg_data, created_at, updated_at
-       FROM diagrams
-       WHERE owner_user_id = $1
-       ORDER BY created_at DESC`,
+      `SELECT DISTINCT d.id, d.name, d.type, d.diagram_type_id, d.diagram_type_version_id, d.owner_user_id, d.svg_data, d.created_at, d.updated_at
+       FROM diagrams d
+       LEFT JOIN diagram_share_grants g ON g.diagram_id = d.id AND g.user_id = $1
+       WHERE d.owner_user_id = $1 OR (g.user_id IS NOT NULL AND g.is_banned = FALSE)
+       ORDER BY d.created_at DESC`,
       [ownerUserId],
     );
     return res.rows.map(mapRow);
@@ -33,9 +34,11 @@ export class DiagramRepository {
 
   async getByIdForOwner(id: string, ownerUserId: string): Promise<Diagram | null> {
     const res = await this.pool.query(
-      `SELECT id, name, type, diagram_type_id, diagram_type_version_id, owner_user_id, svg_data, created_at, updated_at
-       FROM diagrams
-       WHERE id = $1 AND owner_user_id = $2`,
+      `SELECT d.id, d.name, d.type, d.diagram_type_id, d.diagram_type_version_id, d.owner_user_id, d.svg_data, d.created_at, d.updated_at
+       FROM diagrams d
+       LEFT JOIN diagram_share_grants g ON g.diagram_id = d.id AND g.user_id = $2
+       WHERE d.id = $1 AND (d.owner_user_id = $2 OR (g.user_id IS NOT NULL AND g.is_banned = FALSE))
+       LIMIT 1`,
       [id, ownerUserId],
     );
     if (res.rows.length === 0) return null;
@@ -53,6 +56,9 @@ export class DiagramRepository {
   }
 
   async updateForOwner(id: string, ownerUserId: string, input: DiagramUpdateInput): Promise<Diagram | null> {
+    const hasAccess = await this.isEditableByUser(id, ownerUserId);
+    if (!hasAccess) return null;
+
     const fields: string[] = [];
     const values: any[] = [];
     let idx = 1;
@@ -83,11 +89,10 @@ export class DiagramRepository {
     const query = `UPDATE diagrams
                    SET ${fields.join(', ')},
                        updated_at = NOW()
-                   WHERE id = $${idx} AND owner_user_id = $${idx + 1}
+                   WHERE id = $${idx}
                    RETURNING id, name, type, diagram_type_id, diagram_type_version_id, owner_user_id, svg_data, created_at, updated_at`;
 
     values.push(id);
-    values.push(ownerUserId);
     const res = await this.pool.query(query, values);
     if (res.rows.length === 0) return null;
     return mapRow(res.rows[0]);
@@ -100,6 +105,17 @@ export class DiagramRepository {
 
   async isOwnedByUser(id: string, ownerUserId: string): Promise<boolean> {
     const res = await this.pool.query('SELECT 1 FROM diagrams WHERE id = $1 AND owner_user_id = $2 LIMIT 1', [id, ownerUserId]);
+    return res.rows.length > 0;
+  }
+
+  async isEditableByUser(id: string, userId: string): Promise<boolean> {
+    const res = await this.pool.query(
+      `SELECT 1 FROM diagrams d
+       LEFT JOIN diagram_share_grants g ON g.diagram_id = d.id AND g.user_id = $2
+       WHERE d.id = $1 AND (d.owner_user_id = $2 OR (g.user_id IS NOT NULL AND g.is_banned = FALSE))
+       LIMIT 1`,
+      [id, userId],
+    );
     return res.rows.length > 0;
   }
 }
